@@ -1,5 +1,6 @@
 import { ConnectionState, Room, RoomEvent, Track, type RemoteParticipant, type RemoteTrack, type RemoteTrackPublication } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
+import { useHeldFrame } from '../utils/held-frame';
 
 export interface WebrtcCredentials {
   serverUrl: string;
@@ -25,6 +26,8 @@ export interface WebrtcGuestSourceProps {
 /**
  * Shows the guest in one slot of a WebRTC room, with its audio and a connection status card.
  * Participants are matched by an identity prefix of `guest-` and a `slotNumber` in their metadata.
+ * When the guest's video is lost (gone, muted or the room is lost) the last frame stays on screen,
+ * with no status card over it, until live video returns; audio is left as it is.
  */
 export function WebrtcGuestSource({
   getCredentials,
@@ -38,11 +41,17 @@ export function WebrtcGuestSource({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [connectionState, setConnectionState] = useState(ConnectionState.Disconnected);
   const [hasGuest, setHasGuest] = useState(false);
+  const { canvasRef, held, hold, release, forget } = useHeldFrame(videoRef);
   const normalizedSlot = typeof slotNumber === 'number' && slotNumber >= 1 && slotNumber <= 6 ? slotNumber : 1;
   const gain = typeof channelGain === 'number' && Number.isFinite(channelGain) ? Math.max(0, Math.min(1, channelGain)) : 1;
 
   useEffect(() => {
     let cancelled = false;
+    const video = videoRef.current as HTMLVideoElement;
+    // A room being left still reports its tracks going; that is not this source losing its video.
+    const lost = () => {
+      if (!cancelled) hold();
+    };
     const room = new Room({ adaptiveStream: true, dynacast: false });
     const isTarget = (participant: RemoteParticipant) => {
       if (!participant.identity.startsWith('guest-')) return false;
@@ -53,10 +62,16 @@ export function WebrtcGuestSource({
         return false;
       }
     };
+    const hasLiveVideo = (participant: RemoteParticipant) =>
+      Array.from(participant.trackPublications.values()).some((publication) => publication.track?.kind === Track.Kind.Video && !publication.isMuted);
     const attach = (track: RemoteTrack, _publication: RemoteTrackPublication, participant: RemoteParticipant) => {
       if (!isTarget(participant)) return;
       setHasGuest(true);
-      if (track.kind === Track.Kind.Video && videoRef.current) track.attach(videoRef.current);
+      if (track.kind === Track.Kind.Video && videoRef.current) {
+        track.attach(videoRef.current);
+        // A muted video track brings no picture yet; the held frame stays until it is unmuted.
+        if (!_publication?.isMuted) release();
+      }
       if (track.kind === Track.Kind.Audio && audioRef.current) track.attach(audioRef.current);
     };
     const refresh = () => {
@@ -66,10 +81,22 @@ export function WebrtcGuestSource({
         if (publication.track) attach(publication.track, publication, target);
       });
     };
-    room.on(RoomEvent.ConnectionStateChanged, setConnectionState);
+    room.on(RoomEvent.ConnectionStateChanged, (state: ConnectionState) => {
+      if (state !== ConnectionState.Connected) lost();
+      // A resumed connection keeps its tracks, so nothing is attached again.
+      else if (Array.from(room.remoteParticipants.values()).some((participant) => isTarget(participant) && hasLiveVideo(participant))) release();
+      setConnectionState(state);
+    });
+    room.on(RoomEvent.TrackMuted, (publication, participant) => {
+      if (publication.kind === Track.Kind.Video && isTarget(participant as RemoteParticipant)) lost();
+    });
+    room.on(RoomEvent.TrackUnmuted, (publication, participant) => {
+      if (publication.kind === Track.Kind.Video && isTarget(participant as RemoteParticipant)) release();
+    });
     room.on(RoomEvent.TrackSubscribed, attach);
     room.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
       if (isTarget(participant)) {
+        if (track.kind === Track.Kind.Video) lost();
         track.detach();
         refresh();
       }
@@ -90,8 +117,11 @@ export function WebrtcGuestSource({
     return () => {
       cancelled = true;
       room.disconnect();
+      // The element is reused for the next source, which must not show, or hold, this one's picture.
+      video.srcObject = null;
+      forget();
     };
-  }, [getCredentials, normalizedSlot]);
+  }, [getCredentials, normalizedSlot, hold, release, forget]);
 
   useEffect(() => {
     // The audio element is always rendered while this effect runs, so it is read directly.
@@ -101,10 +131,16 @@ export function WebrtcGuestSource({
   }, [gain, suppressAudio]);
 
   return (
-    <div className='absolute inset-0 overflow-hidden bg-black'>
+    <div className='absolute inset-0 overflow-hidden bg-black' data-video-held={held || undefined}>
       <video ref={videoRef} autoPlay playsInline className='h-full w-full bg-black' style={{ objectFit: objectFit === 'contain' ? 'contain' : 'cover' }} />
+      <canvas
+        ref={canvasRef}
+        aria-hidden
+        className='absolute inset-0 h-full w-full'
+        style={{ display: held ? 'block' : 'none', objectFit: objectFit === 'contain' ? 'contain' : 'cover' }}
+      />
       <audio ref={audioRef} autoPlay playsInline muted={suppressAudio || gain <= 0.0001} />
-      {showStatus !== false && (connectionState !== ConnectionState.Connected || !hasGuest) ? (
+      {showStatus !== false && !held && (connectionState !== ConnectionState.Connected || !hasGuest) ? (
         <div className='absolute inset-0 flex items-center justify-center bg-zinc-950 text-center text-white'>
           <div>
             <div className={`mx-auto mb-3 h-3 w-3 rounded-full ${connectionState === ConnectionState.Connected ? 'bg-amber-400' : 'animate-pulse bg-sky-400'}`} />

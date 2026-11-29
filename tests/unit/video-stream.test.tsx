@@ -2,6 +2,7 @@ import type React from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { VideoStream } from '../../src/components/video-stream';
+import { fakeFrames } from './held-frame-fakes';
 import { eventually, flush, render } from './helpers';
 
 // gaulatti/alcantara#184: the scene video stream, through its loosely typed
@@ -281,4 +282,56 @@ it('leaves a host-rounded volume alone and stops following the element once unmo
   element.volume = 0;
   act(() => element.dispatchEvent(new Event('volumechange')));
   expect(element.volume).toBe(0);
+});
+
+// gaulatti/alcantara#898: a source lost after it played holds its last frame.
+const held = (container: HTMLElement) => container.querySelector('[data-video-held]') !== null;
+const fire = (element: Element, name: string) => act(async () => void element.dispatchEvent(new Event(name)));
+
+it('holds the last frame, with no error over it, when playback is lost, until it plays again', async () => {
+  const frames = fakeFrames();
+  const { container } = await mount(<VideoStream sourceUrl='https://media.example.test/feed.mp4' />);
+  await fire(video(container), 'error');
+  expect(held(container)).toBe(true);
+  expect(unavailable()).toBeNull();
+  expect(frames.drawImage).toHaveBeenCalledWith(video(container), 0, 0, 1280, 720);
+  await fire(video(container), 'playing');
+  expect(held(container)).toBe(false);
+});
+
+it('holds on a fatal HLS error', async () => {
+  fakeFrames();
+  const { container } = await mount(<VideoStream sourceUrl='https://media.example.test/live.m3u8' />);
+  await eventually(() => expect(hls.instances).toHaveLength(1));
+  await act(async () => hls.instances[0].handlers.error(null, { fatal: true }));
+  expect(held(container)).toBe(true);
+  expect(unavailable()).toBeNull();
+});
+
+it('keeps the copy taken while it played when the element has already dropped its picture', async () => {
+  vi.useFakeTimers();
+  try {
+    const frames = fakeFrames();
+    const view = await render(<VideoStream sourceUrl='https://media.example.test/feed.mp4' />);
+    await act(async () => void vi.advanceTimersByTime(1000));
+    expect(frames.drawImage).toHaveBeenCalledTimes(1);
+    frames.readyState.mockReturnValue(0);
+    await fire(video(view.container), 'emptied');
+    expect(held(view.container)).toBe(true);
+    await act(async () => void vi.advanceTimersByTime(3000));
+    expect(frames.drawImage).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('forgets the held frame when the source changes', async () => {
+  fakeFrames();
+  const view = await mount(<VideoStream sourceUrl='https://media.example.test/one.mp4' />);
+  await fire(video(view.container), 'error');
+  expect(held(view.container)).toBe(true);
+  await view.rerender(<VideoStream sourceUrl='https://media.example.test/two.mp4' />);
+  await flush();
+  expect(held(view.container)).toBe(false);
+  expect(view.container.querySelector('canvas')!.width).toBe(0);
 });

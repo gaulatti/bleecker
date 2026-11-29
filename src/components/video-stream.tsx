@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useHeldFrame } from '../utils/held-frame';
 
 interface VideoStreamProps {
   sourceUrl?: unknown;
@@ -54,6 +55,10 @@ function isNonFatalPlayError(error: unknown): boolean {
   return maybeName === 'NotAllowedError' || maybeName === 'AbortError';
 }
 
+/**
+ * Plays a program's HLS or file source. When playback is lost after a picture was shown, the last frame
+ * stays on screen, with no error text over it, until the source plays again.
+ */
 export function VideoStream({
   sourceUrl,
   posterUrl,
@@ -65,6 +70,7 @@ export function VideoStream({
 }: VideoStreamProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [hasPlaybackError, setHasPlaybackError] = useState(false);
+  const { canvasRef, held, hold, release, forget } = useHeldFrame(videoRef);
   const resolvedSourceUrl = normalizeUrl(sourceUrl);
   const resolvedPosterUrl = normalizeUrl(posterUrl);
   const shouldShowControls = toBoolean(showControls, false);
@@ -80,7 +86,12 @@ export function VideoStream({
 
   useEffect(() => {
     setHasPlaybackError(false);
-  }, [videoKey]);
+    forget();
+  }, [videoKey, forget]);
+
+  useEffect(() => {
+    if (hasPlaybackError) hold();
+  }, [hasPlaybackError, hold]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -197,6 +208,7 @@ export function VideoStream({
 
   return (
     <div
+      data-video-held={held || undefined}
       style={{
         position: 'absolute',
         inset: 0,
@@ -224,12 +236,28 @@ export function VideoStream({
         }}
         onPlaying={() => {
           setHasPlaybackError(false);
+          release();
         }}
+        onEmptied={hold}
         onError={() => {
           setHasPlaybackError(true);
         }}
       />
-      {hasPlaybackError ? (
+      <canvas
+        ref={canvasRef}
+        aria-hidden
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          objectFit: resolvedObjectFit,
+          display: held ? 'block' : 'none',
+          // The player's own controls stay usable under the held picture.
+          pointerEvents: 'none'
+        }}
+      />
+      {hasPlaybackError && !held ? (
         <div
           style={{
             position: 'absolute',

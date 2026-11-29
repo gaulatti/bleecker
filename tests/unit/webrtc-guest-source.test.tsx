@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WebrtcGuestSource } from '../../src/components/webrtc-guest-source';
+import { fakeFrames } from './held-frame-fakes';
 import { eventually, render } from './helpers';
 
 // The room is faked: no network, only the events the component listens to.
@@ -35,6 +36,8 @@ vi.mock('livekit-client', () => {
       TrackUnsubscribed: 'trackUnsubscribed',
       ParticipantConnected: 'participantConnected',
       ParticipantDisconnected: 'participantDisconnected',
+      TrackMuted: 'trackMuted',
+      TrackUnmuted: 'trackUnmuted',
     },
     Track: { Kind: { Video: 'video', Audio: 'audio' } },
   };
@@ -224,4 +227,92 @@ it('ignores room events that arrive after it has closed', async () => {
   await view.unmount();
   room.handlers.trackSubscribed(track, {}, guest('guest-1', JSON.stringify({ slotNumber: 1 }), []));
   expect(track.attach).not.toHaveBeenCalled();
+});
+
+// gaulatti/alcantara#898: a lost guest video holds its last frame, on air, until live video returns.
+const connected = async (slotGuest: ReturnType<typeof guest>) => {
+  rooms[0].remoteParticipants.set(slotGuest.identity, slotGuest);
+  await act(async () => {
+    rooms[0].handlers.connectionStateChanged('connected');
+    rooms[0].handlers.participantConnected();
+  });
+};
+const onAir = async () => {
+  const frames = fakeFrames();
+  const view = await render(<WebrtcGuestSource getCredentials={credentials} slotNumber={1} />);
+  await eventually(() => expect(rooms[0].connect).toHaveBeenCalled());
+  const video = { kind: 'video', attach: vi.fn(), detach: vi.fn() };
+  const target = guest('guest-1', JSON.stringify({ slotNumber: 1 }), [video]);
+  await connected(target);
+  const held = () => view.container.querySelector('[data-video-held]') !== null;
+  const canvas = () => view.container.querySelector('canvas')!;
+  return { ...view, frames, video, target, held, canvas };
+};
+
+it('holds the last frame, with no card over it, when the guest video goes, and drops it when video returns', async () => {
+  const { container, frames, video, target, held, canvas } = await onAir();
+  expect(held()).toBe(false);
+  expect(canvas().style.display).toBe('none');
+
+  target.trackPublications.clear();
+  await act(async () => {
+    rooms[0].handlers.trackUnsubscribed(video, {}, target);
+    rooms[0].remoteParticipants.clear();
+    rooms[0].handlers.participantDisconnected();
+  });
+  expect(held()).toBe(true);
+  expect(canvas().style.display).toBe('block');
+  expect(frames.drawImage).toHaveBeenCalledWith(container.querySelector('video'), 0, 0, 1280, 720);
+  expect(statusText(container)).toBeNull();
+
+  const back = { kind: 'video', attach: vi.fn(), detach: vi.fn() };
+  await act(async () => rooms[0].handlers.trackSubscribed(back, { isMuted: false }, target));
+  expect(held()).toBe(false);
+});
+
+it('holds while the guest video is muted, and not for its audio', async () => {
+  const { target, held } = await onAir();
+  await act(async () => rooms[0].handlers.trackMuted({ kind: 'audio' }, target));
+  expect(held()).toBe(false);
+  await act(async () => rooms[0].handlers.trackMuted({ kind: 'video' }, target));
+  expect(held()).toBe(true);
+  await act(async () => rooms[0].handlers.trackSubscribed({ kind: 'video', attach: vi.fn(), detach: vi.fn() }, { isMuted: true }, target));
+  expect(held()).toBe(true);
+  await act(async () => rooms[0].handlers.trackUnmuted({ kind: 'video' }, target));
+  expect(held()).toBe(false);
+});
+
+it('holds through a lost room and releases when the same tracks resume', async () => {
+  const { held } = await onAir();
+  await act(async () => rooms[0].handlers.connectionStateChanged('reconnecting'));
+  expect(held()).toBe(true);
+  await act(async () => rooms[0].handlers.connectionStateChanged('connected'));
+  expect(held()).toBe(false);
+});
+
+it('shows the offline card, not a held frame, when no picture ever arrived', async () => {
+  const { container } = await render(<WebrtcGuestSource getCredentials={credentials} slotNumber={1} />);
+  await eventually(() => expect(rooms[0].connect).toHaveBeenCalled());
+  await act(async () => rooms[0].handlers.connectionStateChanged('connected'));
+  await act(async () => rooms[0].handlers.connectionStateChanged('disconnected'));
+  expect(container.querySelector('[data-video-held]')).toBeNull();
+  expect(statusText(container)).toBe('Connecting guest source');
+});
+
+it('never shows one slot the frame of another', async () => {
+  const { container, rerender, frames, target, video, held, canvas } = await onAir();
+  const element = container.querySelector('video') as HTMLVideoElement;
+  element.srcObject = new MediaStream();
+  const first = rooms[0];
+  await act(async () => rooms[0].handlers.connectionStateChanged('reconnecting'));
+  expect(held()).toBe(true);
+  await rerender(<WebrtcGuestSource getCredentials={credentials} slotNumber={2} />);
+  expect(held()).toBe(false);
+  expect(canvas().width).toBe(0);
+  expect(element.srcObject).toBeNull();
+  // The element is empty again, and the room being left still reports its track going.
+  frames.readyState.mockReturnValue(0);
+  await act(async () => first.handlers.trackUnsubscribed(video, {}, target));
+  await act(async () => rooms[rooms.length - 1].handlers.connectionStateChanged('reconnecting'));
+  expect(container.querySelector('[data-video-held]')).toBeNull();
 });
