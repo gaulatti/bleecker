@@ -24,3 +24,7 @@ export const Default: Story = {
 export const Variant: Story = {
   render: () => <div className='relative h-80 w-full'><WebrtcGuestSource getCredentials={pending} slotNumber={2} showStatus={false} suppressAudio /></div>
 };
+
+export const ExternalSource: Story = {
+  render: () => <div className='relative h-80 w-full'><WebrtcGuestSource getCredentials={pending} participantIdentity='source-demo' /></div>
+};

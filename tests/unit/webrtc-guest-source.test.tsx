@@ -97,6 +97,30 @@ it('attaches the video of the guest in its slot and hides the status card', asyn
   expect(statusText(container)).toBeNull();
 });
 
+it('shows exactly the participant it is asked for, and says Source when it is missing', async () => {
+  const { container } = await render(<WebrtcGuestSource getCredentials={credentials} participantIdentity='source-a' />);
+  expect(statusText(container)).toBe('Connecting source');
+  await eventually(() => expect(rooms[0].connect).toHaveBeenCalled());
+  const guestVideo = { kind: 'video', detach: vi.fn(), attach: vi.fn() };
+  const video = { kind: 'video', detach: vi.fn(), attach: vi.fn() };
+  rooms[0].remoteParticipants.set('guest-a', {
+    identity: 'guest-a',
+    metadata: JSON.stringify({ slotNumber: 1 }),
+    trackPublications: new Map([['v', { track: guestVideo }]]),
+  });
+  await act(async () => {
+    rooms[0].handlers.connectionStateChanged('connected');
+    rooms[0].handlers.participantConnected();
+  });
+  expect(statusText(container)).toBe('Source offline');
+  expect(container.textContent).not.toContain('reconnect window');
+  rooms[0].remoteParticipants.set('source-a', { identity: 'source-a', trackPublications: new Map([['v', { track: video }]]) });
+  await act(async () => rooms[0].handlers.participantConnected());
+  await eventually(() => expect(video.attach).toHaveBeenCalledWith(container.querySelector('video')));
+  expect(guestVideo.attach).not.toHaveBeenCalled();
+  expect(statusText(container)).toBeNull();
+});
+
 it('ignores participants that are not guests of this slot', async () => {
   const video = { kind: 'video', detach: vi.fn(), attach: vi.fn() };
   const { container } = await render(<WebrtcGuestSource getCredentials={credentials} slotNumber={1} />);

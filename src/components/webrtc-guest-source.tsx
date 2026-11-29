@@ -16,6 +16,8 @@ export interface WebrtcGuestSourceProps {
   getCredentials: () => Promise<WebrtcCredentials>;
   /** The guest slot to show, 1 to 6. Other values fall back to slot 1. */
   slotNumber?: unknown;
+  /** Shows the participant with exactly this identity (an external source) instead of a guest slot. */
+  participantIdentity?: string;
   objectFit?: unknown;
   /** Channel gain from 0 to 1. Zero mutes the audio. */
   channelGain?: unknown;
@@ -25,7 +27,8 @@ export interface WebrtcGuestSourceProps {
 
 /**
  * Shows the guest in one slot of a WebRTC room, with its audio and a connection status card.
- * Participants are matched by an identity prefix of `guest-` and a `slotNumber` in their metadata.
+ * Participants are matched by an identity prefix of `guest-` and a `slotNumber` in their metadata, or by
+ * `participantIdentity` when it is given.
  * When the guest's video is lost (gone, muted or the room is lost) the last frame stays on screen,
  * with no status card over it, until live video returns; audio is left as it is.
  */
@@ -36,6 +39,7 @@ export function WebrtcGuestSource({
   channelGain = 1,
   showStatus = true,
   suppressAudio = false,
+  participantIdentity,
 }: WebrtcGuestSourceProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -54,6 +58,7 @@ export function WebrtcGuestSource({
     };
     const room = new Room({ adaptiveStream: true, dynacast: false });
     const isTarget = (participant: RemoteParticipant) => {
+      if (participantIdentity) return participant.identity === participantIdentity;
       if (!participant.identity.startsWith('guest-')) return false;
       try {
         const metadata = JSON.parse(participant.metadata || '{}') as { slotNumber?: number };
@@ -121,7 +126,7 @@ export function WebrtcGuestSource({
       video.srcObject = null;
       forget();
     };
-  }, [getCredentials, normalizedSlot, hold, release, forget]);
+  }, [getCredentials, normalizedSlot, participantIdentity, hold, release, forget]);
 
   useEffect(() => {
     // The audio element is always rendered while this effect runs, so it is read directly.
@@ -144,8 +149,8 @@ export function WebrtcGuestSource({
         <div className='absolute inset-0 flex items-center justify-center bg-zinc-950 text-center text-white'>
           <div>
             <div className={`mx-auto mb-3 h-3 w-3 rounded-full ${connectionState === ConnectionState.Connected ? 'bg-amber-400' : 'animate-pulse bg-sky-400'}`} />
-            <p className='text-2xl font-semibold'>{connectionState === ConnectionState.Connected ? `Guest slot ${normalizedSlot} offline` : 'Connecting guest source'}</p>
-            <p className='mt-2 text-sm text-white/50'>Assignment is retained for the 60-second reconnect window.</p>
+            <p className='text-2xl font-semibold'>{connectionState === ConnectionState.Connected ? (participantIdentity ? 'Source offline' : `Guest slot ${normalizedSlot} offline`) : participantIdentity ? 'Connecting source' : 'Connecting guest source'}</p>
+            {participantIdentity ? null : <p className='mt-2 text-sm text-white/50'>Assignment is retained for the 60-second reconnect window.</p>}
           </div>
         </div>
       ) : null}
