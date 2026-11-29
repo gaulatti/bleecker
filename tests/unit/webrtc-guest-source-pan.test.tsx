@@ -171,3 +171,19 @@ it('closes the audio graph when the guest audio goes, and plays nothing while au
   expect(FakeContext.all).toHaveLength(0);
   expect(element().muted).toBe(true);
 });
+
+it('attaches nothing for a track that is neither picture nor sound', async () => {
+  await withGuestAudio({ pan: 1 });
+  const other = { kind: 'data', attach: vi.fn(), detach: vi.fn() };
+  await act(async () => rooms[0].handlers.trackSubscribed(other, {}, guest));
+  expect(other.attach).not.toHaveBeenCalled();
+});
+
+it('leaves the picture alone when only the sound is unmuted, and survives a context that will not close', async () => {
+  vi.spyOn(FakeContext.prototype, 'close').mockImplementation(() => Promise.reject(new Error('closed')));
+  const { element, unmount } = await withGuestAudio({ pan: 1 });
+  await act(async () => rooms[0].handlers.trackUnmuted({ kind: 'audio' }, guest));
+  expect(element().muted).toBe(true);
+  await unmount();
+  vi.restoreAllMocks();
+});
