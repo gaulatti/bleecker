@@ -228,6 +228,12 @@ and branch coverage over every non-test file in `src`; new behaviour needs a
 test in `tests/unit` or `tests/ssr`, never a coverage pragma.
 Coverage pragmas are not accepted.
 
+### Testing an app that uses Bleecker in jsdom
+
+With jsdom 26, use `nwsapi` 2.2.28 or later (for pnpm, an override). In 2.2.26 and 2.2.27 each
+`element.matches(':modal')` takes about 200 ms, and floating-ui asks it on every position update, so opening a
+Tooltip or Popover stalls the test file for seconds (gaulatti/bleecker#595). jsdom 27 and later do not use nwsapi.
+
 ## Pull request verification
 
 Local agent review uses the shared `clouseau` skill with the developer's
