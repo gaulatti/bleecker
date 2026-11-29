@@ -132,6 +132,29 @@ in the [link contrast contract](docs/button-link-contrast.md).
 Button and IconButton keyboard-focus indicators and their dedicated browser
 checks are documented in the [focus contrast contract](docs/control-focus-contrast.md).
 
+## Android (Compose) tokens
+
+`npm run tokens:android` writes `android/BleeckerTokens.generated.kt` from `src/tokens/source.ts` (it also refreshes
+the CSS tokens; `npm run check:tokens` fails when either file is stale). Package `com.gaulatti.bleecker.tokens`, no
+dependencies: colours are ARGB `Long`s, durations milliseconds, and lengths plain numbers for the unit named on each
+object.
+
+An Android app copies that file into its sources (from this repository, or from `node_modules/@gaulatti/bleecker/android/`
+in releases after 0.1.60) and wraps the values in Compose types:
+
+```kotlin
+import com.gaulatti.bleecker.tokens.BleeckerDarkColors
+import com.gaulatti.bleecker.tokens.BleeckerRadii
+import com.gaulatti.bleecker.tokens.BleeckerSpacing
+
+val panel = Color(BleeckerDarkColors.background)
+val cardShape = RoundedCornerShape(BleeckerRadii.card.dp)
+Modifier.padding(BleeckerSpacing.component.dp)
+```
+
+Lengths are CSS pixels at 1×, emitted as dp. A TV at another density scales them itself; safe-area fractions are the
+app's own, not tokens.
+
 ## Accessibility
 
 Interactive overlays and selection controls use accessible behavioral primitives. Form controls forward native attributes; `Field` connects labels, descriptions, errors, and invalid state automatically.
