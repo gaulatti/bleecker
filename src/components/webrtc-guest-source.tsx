@@ -24,7 +24,8 @@ export interface WebrtcGuestSourceProps {
   channelGain?: unknown;
   /**
    * Stereo position of the audio, from -1 (left) to 1 (right). Zero, the default, or anything outside that range
-   * leaves the audio as it is.
+   * leaves the audio as it is. A guest slot is placed as one voice; a source named by `participantIdentity` keeps
+   * its stereo image.
    */
   pan?: unknown;
   showStatus?: unknown;
@@ -58,7 +59,8 @@ export function WebrtcGuestSource({
   const gain = typeof channelGain === 'number' && Number.isFinite(channelGain) ? Math.max(0, Math.min(1, channelGain)) : 1;
 
   const position = typeof pan === 'number' && pan >= -1 && pan <= 1 ? pan : 0;
-  const panned = usePannedAudio(suppressAudio ? null : audioTrack, position, gain);
+  // A guest is one voice; a source shown by identity may carry stereo, which is kept.
+  const panned = usePannedAudio(suppressAudio ? null : audioTrack, position, gain, !participantIdentity);
 
   useEffect(() => {
     let cancelled = false;

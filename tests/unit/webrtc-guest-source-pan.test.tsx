@@ -40,7 +40,7 @@ class FakeContext {
   static startsAs = 'running';
   state = FakeContext.startsAs;
   destination = {};
-  panner = { pan: { value: 0 }, connect: <T,>(next: T) => next };
+  panner = { pan: { value: 0 }, channelCount: 2, channelCountMode: 'clamped-max', connect: <T,>(next: T) => next };
   level = { gain: { value: 1 }, connect: <T,>(next: T) => next };
   heard: unknown[] = [];
   closed = false;
@@ -124,6 +124,15 @@ it('plays a panned guest through Web Audio at its position and level, with the e
   expect(context.panner.pan.value).toBe(-1);
   expect(context.level.gain.value).toBe(0.5);
   expect(element().muted).toBe(true);
+  expect(context.panner).toMatchObject({ channelCount: 1, channelCountMode: 'explicit' });
+});
+
+it('keeps the stereo image of a source named by identity', async () => {
+  const view = await render(<WebrtcGuestSource getCredentials={credentials} participantIdentity='guest-a' pan={0.5} />);
+  await eventually(() => expect(rooms[0].connect).toHaveBeenCalled());
+  await act(async () => rooms[0].handlers.trackSubscribed(audioTrack, {}, guest));
+  expect(FakeContext.all[0].panner).toMatchObject({ channelCount: 2, channelCountMode: 'clamped-max' });
+  await view.unmount();
 });
 
 it('moves the position without rebuilding, and gives the audio back to the element at centre', async () => {

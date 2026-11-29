@@ -11,8 +11,12 @@ interface Graph {
  * `gain`. Returns true while Web Audio is the one playing, so the caller mutes its media element; until the audio
  * context runs, or where it cannot be made, it returns false and the element goes on playing, centred. At pan 0
  * nothing is built.
+ *
+ * A browser hands a mono track to Web Audio as two equal channels, which a panner would treat as a stereo programme
+ * and play louder to one side. With `mono`, the track is mixed to one channel first, so its power stays the same
+ * wherever it is placed.
  */
-export function usePannedAudio(track: MediaStreamTrack | null, pan: number, gain: number): boolean {
+export function usePannedAudio(track: MediaStreamTrack | null, pan: number, gain: number, mono: boolean): boolean {
   const [playing, setPlaying] = useState(false);
   const graph: RefObject<Graph | null> = useRef<Graph | null>(null);
   const wanted = Boolean(track) && pan !== 0;
@@ -28,6 +32,10 @@ export function usePannedAudio(track: MediaStreamTrack | null, pan: number, gain
       const source = context.createMediaStreamSource(new MediaStream([track as MediaStreamTrack]));
       const panner = context.createStereoPanner();
       const level = context.createGain();
+      if (mono) {
+        panner.channelCount = 1;
+        panner.channelCountMode = 'explicit';
+      }
       panner.pan.value = values.current.pan;
       level.gain.value = values.current.gain;
       source.connect(panner).connect(level).connect(context.destination);
@@ -44,7 +52,7 @@ export function usePannedAudio(track: MediaStreamTrack | null, pan: number, gain
       context?.removeEventListener('statechange', follow);
       void context?.close().catch(() => {});
     };
-  }, [track, wanted]);
+  }, [track, wanted, mono]);
 
   useEffect(() => {
     if (!graph.current) return;
