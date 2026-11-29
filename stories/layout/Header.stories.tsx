@@ -101,3 +101,7 @@ export const AsymmetricActions: Story = {
     />
   )
 };
+
+export const TranslatedMenuToggle: Story = {
+  render: ({ navigation }) => <Header brand={{ href: '/', logoAlt: 'gaulatti', logoSrc }} menuToggleLabel='Abrir el menú' navigation={navigation} />
+};

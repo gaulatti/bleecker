@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
 import { Avatar, AvatarGroup } from '../../src/components/avatar';
+import { Field } from '../../src/components/field';
 import { PageHeader } from '../../src/components/page-header';
 import { StatCard } from '../../src/components/stat-card';
 import { Stepper } from '../../src/components/stepper';
@@ -137,6 +138,29 @@ describe('Stepper', () => {
     expect(buttons.every(button => button.disabled)).toBe(true);
     expect(buttons[0].className).toContain('ring-sand/30');
     await click(buttons[0]);
+  });
+});
+
+describe('translated default labels (#548)', () => {
+  test('Header takes the menu button name, and keeps the English one by default', async () => {
+    await render(<Header brand={{ name: 'Brand' } as never} navigation={[]} menuToggleLabel='Abrir el menú' />);
+    expect(document.querySelector('button[aria-label="Abrir el menú"]')).not.toBeNull();
+    expect(document.querySelector('button[aria-label="Toggle navigation menu"]')).toBeNull();
+  });
+
+  test('Field takes the optional text, and keeps the English one by default', async () => {
+    await render(
+      <>
+        <Field label='Uno' optional optionalLabel='Opcional'>
+          <input />
+        </Field>
+        <Field label='Two' optional>
+          <input />
+        </Field>
+      </>
+    );
+    expect(document.body.textContent).toContain('Opcional');
+    expect(document.body.textContent).toContain('Optional');
   });
 });
 

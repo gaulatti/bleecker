@@ -42,3 +42,16 @@ export const Invalid: Story = {
     await expect(input).toHaveAccessibleDescription('Enter a valid email address.');
   }
 };
+
+export const TranslatedOptional: Story = {
+  args: {
+    children: <Input placeholder='nombre@ejemplo.com' />,
+    label: 'Correo electrónico',
+    optional: true,
+    optionalLabel: 'Opcional'
+  },
+  render: (args) => <Field {...args} className='w-80' />,
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText('Opcional')).toBeVisible();
+  }
+};

@@ -15,11 +15,13 @@ export interface FieldProps extends Omit<React.HTMLAttributes<HTMLDivElement>, '
   error?: React.ReactNode;
   label: React.ReactNode;
   optional?: boolean;
+  /** The text shown for an optional field, for apps in other languages. */
+  optionalLabel?: string;
   required?: boolean;
 }
 
 /** A consistent, accessible label/control/help/error composition. */
-export function Field({ action, children, className, description, error, label, optional, required, ...props }: FieldProps) {
+export function Field({ action, children, className, description, error, label, optional, optionalLabel = 'Optional', required, ...props }: FieldProps) {
   const generatedId = React.useId();
   const controlId = children.props.id ?? `${generatedId}-control`;
   const descriptionId = description ? `${generatedId}-description` : undefined;
@@ -33,7 +35,7 @@ export function Field({ action, children, className, description, error, label, 
           {label}
           {required ? <span className='ml-1 text-terracotta' aria-hidden='true'>*</span> : null}
         </label>
-        {action ?? (optional ? <span className='font-secondary text-[11px] text-text-secondary'>Optional</span> : null)}
+        {action ?? (optional ? <span className='font-secondary text-[11px] text-text-secondary'>{optionalLabel}</span> : null)}
       </div>
       {React.cloneElement(children, {
         id: controlId,

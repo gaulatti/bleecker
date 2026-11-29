@@ -13,13 +13,15 @@ export interface HeaderProps {
   brand: BrandLockupProps;
   className?: string;
   fullWidth?: boolean;
+  /** The accessible name of the mobile menu button, for apps in other languages. */
+  menuToggleLabel?: string;
   mobileActions?: React.ReactNode;
   navigation: NavItem[];
   position?: 'fixed' | 'sticky' | 'static';
   renderLink?: RenderLink;
 }
 
-export function Header({ actions, brand, className, fullWidth = false, mobileActions, navigation, position = 'fixed', renderLink }: HeaderProps) {
+export function Header({ actions, brand, className, fullWidth = false, menuToggleLabel = 'Toggle navigation menu', mobileActions, navigation, position = 'fixed', renderLink }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
   return (
@@ -47,7 +49,7 @@ export function Header({ actions, brand, className, fullWidth = false, mobileAct
           <IconButton
             variant='ghost'
             className='lg:hidden'
-            aria-label='Toggle navigation menu'
+            aria-label={menuToggleLabel}
             type='button'
             onClick={() => setMobileMenuOpen((value) => !value)}
           >
