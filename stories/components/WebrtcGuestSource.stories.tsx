@@ -28,3 +28,7 @@ export const Variant: Story = {
 export const ExternalSource: Story = {
   render: () => <div className='relative h-80 w-full'><WebrtcGuestSource getCredentials={pending} participantIdentity='source-demo' /></div>
 };
+
+export const PannedRight: Story = {
+  render: () => <div className='relative h-80 w-full'><WebrtcGuestSource getCredentials={pending} slotNumber={1} pan={0.6} /></div>
+};

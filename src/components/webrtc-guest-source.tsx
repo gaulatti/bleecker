@@ -1,6 +1,7 @@
 import { ConnectionState, Room, RoomEvent, Track, type RemoteParticipant, type RemoteTrack, type RemoteTrackPublication } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { useHeldFrame } from '../utils/held-frame';
+import { usePannedAudio } from '../utils/panned-audio';
 
 export interface WebrtcCredentials {
   serverUrl: string;
@@ -21,6 +22,11 @@ export interface WebrtcGuestSourceProps {
   objectFit?: unknown;
   /** Channel gain from 0 to 1. Zero mutes the audio. */
   channelGain?: unknown;
+  /**
+   * Stereo position of the audio, from -1 (left) to 1 (right). Zero, the default, or anything outside that range
+   * leaves the audio as it is.
+   */
+  pan?: unknown;
   showStatus?: unknown;
   suppressAudio?: boolean;
 }
@@ -37,6 +43,7 @@ export function WebrtcGuestSource({
   slotNumber,
   objectFit = 'cover',
   channelGain = 1,
+  pan = 0,
   showStatus = true,
   suppressAudio = false,
   participantIdentity,
@@ -45,9 +52,13 @@ export function WebrtcGuestSource({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [connectionState, setConnectionState] = useState(ConnectionState.Disconnected);
   const [hasGuest, setHasGuest] = useState(false);
+  const [audioTrack, setAudioTrack] = useState<MediaStreamTrack | null>(null);
   const { canvasRef, held, hold, release, forget } = useHeldFrame(videoRef);
   const normalizedSlot = typeof slotNumber === 'number' && slotNumber >= 1 && slotNumber <= 6 ? slotNumber : 1;
   const gain = typeof channelGain === 'number' && Number.isFinite(channelGain) ? Math.max(0, Math.min(1, channelGain)) : 1;
+
+  const position = typeof pan === 'number' && pan >= -1 && pan <= 1 ? pan : 0;
+  const panned = usePannedAudio(suppressAudio ? null : audioTrack, position, gain);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,7 +88,11 @@ export function WebrtcGuestSource({
         // A muted video track brings no picture yet; the held frame stays until it is unmuted.
         if (!_publication?.isMuted) release();
       }
-      if (track.kind === Track.Kind.Audio && audioRef.current) track.attach(audioRef.current);
+      if (track.kind === Track.Kind.Audio && audioRef.current) {
+        // Attached even when Web Audio plays it: the element is what keeps the track flowing.
+        track.attach(audioRef.current);
+        setAudioTrack(track.mediaStreamTrack ?? null);
+      }
     };
     const refresh = () => {
       const target = Array.from(room.remoteParticipants.values()).find(isTarget);
@@ -102,6 +117,7 @@ export function WebrtcGuestSource({
     room.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
       if (isTarget(participant)) {
         if (track.kind === Track.Kind.Video) lost();
+        else setAudioTrack(null);
         track.detach();
         refresh();
       }
@@ -124,6 +140,7 @@ export function WebrtcGuestSource({
       room.disconnect();
       // The element is reused for the next source, which must not show, or hold, this one's picture.
       video.srcObject = null;
+      setAudioTrack(null);
       forget();
     };
   }, [getCredentials, normalizedSlot, participantIdentity, hold, release, forget]);
@@ -132,8 +149,8 @@ export function WebrtcGuestSource({
     // The audio element is always rendered while this effect runs, so it is read directly.
     const audio = audioRef.current as HTMLAudioElement;
     audio.volume = suppressAudio ? 0 : gain;
-    audio.muted = suppressAudio || gain <= 0.0001;
-  }, [gain, suppressAudio]);
+    audio.muted = suppressAudio || panned || gain <= 0.0001;
+  }, [gain, suppressAudio, panned]);
 
   return (
     <div className='absolute inset-0 overflow-hidden bg-black' data-video-held={held || undefined}>
@@ -144,7 +161,7 @@ export function WebrtcGuestSource({
         className='absolute inset-0 h-full w-full'
         style={{ display: held ? 'block' : 'none', objectFit: objectFit === 'contain' ? 'contain' : 'cover' }}
       />
-      <audio ref={audioRef} autoPlay playsInline muted={suppressAudio || gain <= 0.0001} />
+      <audio ref={audioRef} autoPlay playsInline muted={suppressAudio || panned || gain <= 0.0001} />
       {showStatus !== false && !held && (connectionState !== ConnectionState.Connected || !hasGuest) ? (
         <div className='absolute inset-0 flex items-center justify-center bg-zinc-950 text-center text-white'>
           <div>
