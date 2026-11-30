@@ -33,3 +33,25 @@ export const DarkSurface: Story = {
   args: { seed: 'dark', label: 'Dark surface' },
   decorators: [(Story) => <div className='dark rounded-xl bg-deep-sea p-6'><Story /></div>]
 };
+
+const everySize = ['sm', 'md', 'lg', 'fill'] as const;
+
+/** Every size with image, fallback and broken-image art, on the light and the dark surface. */
+export const EverySizeLightAndDark: Story = {
+  parameters: { layout: 'padded' },
+  render: () => (
+    <div className='flex flex-col gap-4'>
+      {(['light', 'dark'] as const).map((theme) => (
+        <div key={theme} className={theme === 'dark' ? 'dark rounded-xl bg-deep-sea p-4' : 'rounded-xl bg-light-sand p-4'}>
+          {everySize.map((size) => (
+            <div key={size} className='mb-3 flex w-80 items-start gap-3'>
+              <CoverTile size={size} seed={`${theme}-${size}-image`} label={`${theme} ${size} image`} kind='Clip' src='https://picsum.photos/seed/cover-tile/240/240' />
+              <CoverTile size={size} seed={`${theme}-${size}`} label={`${theme} ${size} fallback`} kind='Song' />
+              <CoverTile size={size} seed={`${theme}-${size}-broken`} label={`${theme} ${size} broken`} src='https://invalid.example/missing.jpg' />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+};
