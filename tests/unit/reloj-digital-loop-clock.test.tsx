@@ -55,8 +55,18 @@ describe('RelojDigitalLoopClock', () => {
   });
 
   it('settles the flight-board title onto its final letters', async () => {
-    const { container } = await render(<RelojDigitalLoopClock titleText='HOLA' ctaText='' />);
-    await eventually(() => expect(text(container, '#show-title')).toBe('HOLA'), 3000);
+    // The board ticks on an interval: drive it, so the last (settling) tick always runs before the test ends.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { container } = await render(<RelojDigitalLoopClock titleText='HOLA' ctaText='' />);
+      await eventually(() => expect(container.querySelector('#show-title')).not.toBeNull(), 3000);
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(text(container, '#show-title')).toBe('HOLA');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('runs a countdown until a second command stops it, then holds at zero', async () => {
